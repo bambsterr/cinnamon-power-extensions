@@ -8,7 +8,6 @@ extensions stay enabled on each power profile** (`power-saver`, `balanced`,
 
 ## Project status
 
-- **Vibe coded:** This app was vibe coded — the code was written with AI assistance.
 - **Not maintained:** I have no intention of maintaining this repository. If you do not wish to use AI-generated code, feel free to take the idea and make your own version. Otherwise, you can just fork the repo.
 
 The app watches `power-profiles-daemon` over D-Bus and applies your rule
