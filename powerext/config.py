@@ -86,8 +86,14 @@ class Config:
     profile is unmanaged (extensions are left alone for that profile).
     """
 
-    def __init__(self, path: Path | str, rules: dict[str, list[str]] | None = None):
+    def __init__(
+        self,
+        path: Path | str,
+        rules: dict[str, list[str]] | None = None,
+        hide_tray_icon: bool = False,
+    ):
         self.path = Path(path)
+        self.hide_tray_icon = bool(hide_tray_icon)
         self._rules: dict[str, list[str]] = {}
         if rules:
             for profile, uuids in rules.items():
@@ -118,6 +124,12 @@ class Config:
         if not isinstance(raw_rules, dict):
             raise ConfigError(f"{config_path}: 'profiles' must be an object")
 
+        hide_raw = data.get("hide_tray_icon", False)
+        if not isinstance(hide_raw, bool):
+            raise ConfigError(
+                f"{config_path}: 'hide_tray_icon' must be true or false"
+            )
+
         rules: dict[str, list[str]] = {}
         for profile, uuids in raw_rules.items():
             if not isinstance(uuids, list) or not all(
@@ -128,7 +140,7 @@ class Config:
                 )
             rules[str(profile)] = uuids
 
-        return cls(config_path, rules)
+        return cls(config_path, rules, hide_tray_icon=hide_raw)
 
     # ------------------------------------------------------------------ rules
     @property
@@ -155,6 +167,7 @@ class Config:
         data = {
             "version": CONFIG_VERSION,
             "profiles": {profile: list(uuids) for profile, uuids in self._rules.items()},
+            "hide_tray_icon": self.hide_tray_icon,
         }
         return json.dumps(data, indent=2) + "\n"
 

@@ -34,7 +34,7 @@ Optional flags:
 | Flag | Meaning |
 | --- | --- |
 | `--config PATH` | Use a different configuration file (default: `config.json` next to the app). |
-| `--hidden` | Start in the system tray without showing the main window (used by the autostart entry). |
+| `--hidden` | Start with the main window hidden (in the system tray, or in the background if the tray icon is hidden; used by the autostart entry). |
 | `-v`, `--verbose` | Enable debug logging on stderr. |
 
 A second launch while the app is already running just brings the existing
@@ -65,25 +65,32 @@ autostart), launching it manually shows the window.
   demand.
 - The **refresh** button in the header rescans installed extensions and the
   current enabled list (use it after installing a new extension).
-- **Start automatically at login** creates
-  `~/.config/autostart/power-extensions.desktop` when ticked and removes it
-  when unticked. It is unticked by default and nothing is written there until
-  you tick it. The entry launches the app with `--hidden`, so at login the app
-  starts in the system tray with the main window hidden (not shown or
-  minimized). The settings window only appears when you choose **Open
-  settings** from the tray menu, or when you launch the app manually. The
-  entry appears in Cinnamon's **Startup Applications** settings, where you
-  can change its startup delay (default 5 seconds, stored as
-  `X-GNOME-Autostart-Delay`). The entry stores the absolute path of the app at
-  that moment; if you move the app folder while autostart is enabled, launch
-  the app once from its new location and it rewrites the entry to the new
-  path (keeping your delay), so later logins keep working (ticking the box
-  after moving also writes the new path).
-- Closing the window hides it to the system tray; the tray menu has
-  *Open settings*, *Apply current profile now* and *Quit*. The `⋮` menu in the
-  header also has *Quit* (needed if no tray icon is available). If the tray
-  icon cannot be created, `--hidden` falls back to showing the window so the
-  app stays reachable.
+- **Hide from system tray** (toggle switch) removes the tray icon while
+  keeping the app running in the background (it still watches power profiles
+  and applies rules). Closing the window keeps it running in the background
+  too, whether or not the tray icon is shown. Launch the app again to reopen
+  the settings window, or use **Quit** in the header `⋮` menu to stop it.
+- **Start automatically at login** (toggle switch) creates
+  `~/.config/autostart/power-extensions.desktop` when switched on and removes
+  it when switched off. It is off by default and nothing is written there
+  until you turn it on. The entry launches the app with `--hidden`, so at
+  login the app starts hidden with the main window hidden (not shown or
+  minimized): in the system tray if its icon is shown, or silently in the
+  background if **Hide from system tray** is on. The settings window only
+  appears when you choose **Open settings** from the tray menu, or when you
+  launch the app manually. The entry appears in Cinnamon's **Startup
+  Applications** settings, where you can change its startup delay (default 5
+  seconds, stored as `X-GNOME-Autostart-Delay`). The entry stores the absolute
+  path of the app at that moment; if you move the app folder while autostart
+  is enabled, launch the app once from its new location and it rewrites the
+  entry to the new path (keeping your delay), so later logins keep working
+  (turning the switch on after moving also writes the new path).
+- Closing the window hides it and the app keeps running in the background;
+  the tray menu (when shown) has *Open settings*, *Apply current profile now*
+  and *Quit*. The `⋮` menu in the header also has *Quit* (needed when no tray
+  icon is shown). If the tray icon cannot be created and **Hide from system
+  tray** is off, `--hidden` falls back to showing the window so the app stays
+  reachable.
 
 Switching the power profile itself is done with your normal Cinnamon power
 applet / `powerprofilesctl`. The app only reads the active profile and
@@ -133,10 +140,14 @@ Stored by default in `config.json` in this folder (written atomically):
       "cinnamon-screenshot@hilyxx",
       "gTile@shuairan"
     ]
-  }
+  },
+  "hide_tray_icon": false
 }
 ```
 
+- `"hide_tray_icon"` is `false` by default; set it to `true` (or turn on
+  **Hide from system tray**) to run without a tray icon while the app keeps
+  running in the background.
 - `"balanced"` is absent above, so the `balanced` profile is unmanaged: no
   extensions are changed when it becomes active.
 - An empty list (`"balanced": []`) is a real rule meaning "disable all
@@ -177,7 +188,7 @@ docs/screenshot.png      screenshot of the app
 README.md                this file
 LICENSE                  GPL v3 license
 .gitignore               ignores local config.json and Python caches
-config.json              saved per-profile rules (created on first change if absent)
+config.json              saved per-profile rules and settings (created on first change if absent)
 ```
 
 The `power-extensions/` folder is self-contained: it can be copied anywhere
@@ -190,7 +201,7 @@ which extensions should be on.
 
 ## Removing
 
-- Untick **Start automatically at login** (or delete
+- Turn off **Start automatically at login** (or delete
   `~/.config/autostart/power-extensions.desktop`) to stop autostart.
 - Re-enable any extensions you want in Cinnamon's Extensions settings, then
   delete the `power-extensions/` folder.

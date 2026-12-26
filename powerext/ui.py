@@ -186,6 +186,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._tray_apply = None
         self._updating_checks = False
         self._updating_autostart = False
+        self._updating_hide_tray = False
 
         self._active_profile: str | None = None
         self._profiles: list[str] = list(PROFILES)
@@ -317,24 +318,59 @@ class MainWindow(Gtk.ApplicationWindow):
         self._status_label.set_max_width_chars(100)
         footer.pack_start(self._status_label, False, False, 0)
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
 
-        self._autostart_check = Gtk.CheckButton(label="Start automatically at login")
-        self._autostart_check.set_tooltip_text(
-            "When ticked, creates "
-            f"{autostart.autostart_path()} so the app starts hidden in the "
-            "system tray at login. The entry also appears in Startup "
-            "Applications, where you can change its startup delay. Open "
-            "settings from the tray menu to show the window. Unticking "
-            "removes that file."
+        autostart_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        autostart_label = Gtk.Label(label="Start automatically at login")
+        self._autostart_switch = Gtk.Switch()
+        self._autostart_switch.set_valign(Gtk.Align.CENTER)
+        self._autostart_switch.set_tooltip_text(
+            "When on, creates "
+            f"{autostart.autostart_path()} so the app starts hidden at login "
+            "(in the system tray if its icon is shown, otherwise in the "
+            "background). The entry also appears in Startup Applications, "
+            "where you can change its startup delay. Turning it off removes "
+            "that file."
         )
+        self._autostart_switch.get_accessible().set_name(
+            "Start automatically at login"
+        )
+        autostart_label.set_tooltip_text(self._autostart_switch.get_tooltip_text())
         self._updating_autostart = True
         try:
-            self._autostart_check.set_active(autostart.is_enabled())
+            self._autostart_switch.set_active(autostart.is_enabled())
         finally:
             self._updating_autostart = False
-        self._autostart_check.connect("toggled", self._on_autostart_toggled)
-        row.pack_start(self._autostart_check, False, False, 0)
+        self._autostart_switch.connect(
+            "notify::active", self._on_autostart_toggled
+        )
+        autostart_box.pack_start(autostart_label, False, False, 0)
+        autostart_box.pack_start(self._autostart_switch, False, False, 0)
+        row.pack_start(autostart_box, False, False, 0)
+
+        hide_tray_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        hide_tray_label = Gtk.Label(label="Hide from system tray")
+        self._hide_tray_switch = Gtk.Switch()
+        self._hide_tray_switch.set_valign(Gtk.Align.CENTER)
+        self._hide_tray_switch.set_tooltip_text(
+            "When on, the app stops showing a system tray icon but keeps "
+            "running in the background. Closing the window also keeps it "
+            "running; launch the app again to open settings, or use Quit in "
+            "the header menu to stop it."
+        )
+        self._hide_tray_switch.get_accessible().set_name("Hide from system tray")
+        hide_tray_label.set_tooltip_text(self._hide_tray_switch.get_tooltip_text())
+        self._updating_hide_tray = True
+        try:
+            self._hide_tray_switch.set_active(self.config.hide_tray_icon)
+        finally:
+            self._updating_hide_tray = False
+        self._hide_tray_switch.connect(
+            "notify::active", self._on_hide_tray_toggled
+        )
+        hide_tray_box.pack_start(hide_tray_label, False, False, 0)
+        hide_tray_box.pack_start(self._hide_tray_switch, False, False, 0)
+        row.pack_start(hide_tray_box, False, False, 0)
 
         self._apply_button = Gtk.Button(label="Apply current profile now")
         self._apply_button.get_style_context().add_class("suggested-action")
@@ -502,6 +538,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
     # ---------------------------------------------------------------- tray
     def _build_tray(self) -> None:
+        if self.config.hide_tray_icon or self._indicator is not None:
+            return
         if AppIndicator is None:
             log.info("Ayatana AppIndicator is not available; running without tray icon")
             return
@@ -545,6 +583,38 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def has_tray_icon(self) -> bool:
         return self._indicator is not None
+
+    def _remove_tray(self) -> None:
+        if self._indicator is not None:
+            try:
+                self._indicator.set_status(AppIndicator.IndicatorStatus.PASSIVE)
+            except Exception:  # pragma: no cover
+                pass
+        self._indicator = None
+        self._tray_header = None
+        self._tray_apply = None
+        self._tray_menu = None
+
+    def _apply_tray_setting(self) -> None:
+        if self.config.hide_tray_icon:
+            # Keep the indicator and its menu alive and only switch it to
+            # PASSIVE. Destroying/unexporting it here leaves Cinnamon's status
+            # icon watcher with a stale, unresponsive tray icon until the
+            # process exits.
+            if self._indicator is not None:
+                try:
+                    self._indicator.set_status(AppIndicator.IndicatorStatus.PASSIVE)
+                except Exception:  # pragma: no cover
+                    log.exception("Failed to hide tray icon")
+        else:
+            if self._indicator is None:
+                self._build_tray()
+            if self._indicator is not None:
+                try:
+                    self._indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+                except Exception:  # pragma: no cover
+                    log.exception("Failed to show tray icon")
+            self._update_tray()
 
     def bring_to_front(self) -> None:
         self.show_all()
@@ -812,10 +882,10 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         self._refresh_states()
 
-    def _on_autostart_toggled(self, check: Gtk.CheckButton) -> None:
+    def _on_autostart_toggled(self, switch: Gtk.Switch, *_args) -> None:
         if self._updating_autostart:
             return
-        want = check.get_active()
+        want = switch.get_active()
         path = autostart.autostart_path()
         try:
             autostart.set_enabled(want)
@@ -824,7 +894,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_error("Could not update autostart", f"{path}: {exc}")
             self._updating_autostart = True
             try:
-                check.set_active(not want)
+                switch.set_active(not want)
             finally:
                 self._updating_autostart = False
             return
@@ -834,24 +904,56 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             self._set_status(f"Autostart disabled: removed {path}")
 
+    def _on_hide_tray_toggled(self, switch: Gtk.Switch, *_args) -> None:
+        if self._updating_hide_tray:
+            return
+        want = switch.get_active()
+        previous = self.config.hide_tray_icon
+        if want == previous:
+            return
+        self.config.hide_tray_icon = want
+        try:
+            self.config.save()
+        except OSError as exc:
+            self.config.hide_tray_icon = previous
+            log.exception("Could not save configuration")
+            self._show_error(
+                "Could not save configuration",
+                f"{self.config.path}: {exc}",
+            )
+            self._updating_hide_tray = True
+            try:
+                switch.set_active(previous)
+            finally:
+                self._updating_hide_tray = False
+            return
+
+        log.info("Hide from system tray set to %s", want)
+        self._apply_tray_setting()
+        if want:
+            self._set_status(
+                "Tray icon hidden. The app keeps running in the background; "
+                "launch it again to open settings."
+            )
+        elif self._indicator is not None:
+            self._set_status("Tray icon shown.")
+        else:
+            self._set_status(
+                "Tray icon unavailable: Ayatana AppIndicator is not installed."
+            )
+
     def _on_delete_event(self, *_args) -> bool:
-        if self._indicator is not None:
-            # Keep running in the tray; Quit is available from the tray menu
-            # and the header bar menu.
-            self.hide()
-            return True
-        return False
+        # Always keep running in the background, even when the tray icon is
+        # hidden. Quit is available from the header bar menu (and tray menu
+        # when shown). Launching the app again brings the window back.
+        self.hide()
+        return True
 
     def stop(self) -> None:
         if self._watcher is not None:
             self._watcher.stop()
             self._watcher = None
-        if self._indicator is not None:
-            try:
-                self._indicator.set_status(AppIndicator.IndicatorStatus.PASSIVE)
-            except Exception:  # pragma: no cover
-                pass
-            self._indicator = None
+        self._remove_tray()
 
 
 class PowerExtensionsApplication(Gtk.Application):
@@ -884,11 +986,16 @@ class PowerExtensionsApplication(Gtk.Application):
             watcher = PowerProfileWatcher(self._bus, window.on_power_state)
             window.attach_watcher(watcher)
             self.main_window = window
-            if self._start_hidden and window.has_tray_icon():
-                # Autostart / --hidden: stay in the system tray with the main
-                # window never shown. "Open settings" in the tray menu brings
+            if self._start_hidden and (
+                window.has_tray_icon() or window.config.hide_tray_icon
+            ):
+                # Autostart / --hidden: stay hidden with the main window never
+                # shown. The tray icon (if enabled) or a manual launch brings
                 # it up.
-                log.info("Started hidden in the system tray")
+                if window.has_tray_icon():
+                    log.info("Started hidden in the system tray")
+                else:
+                    log.info("Started hidden in the background (tray icon disabled)")
             else:
                 if self._start_hidden:
                     log.warning("Tray icon unavailable; showing the main window")
