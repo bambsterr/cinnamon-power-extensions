@@ -1,8 +1,10 @@
 """Optional XDG autostart entry.
 
-The entry is only created or removed from the user's autostart checkbox. If
-it is already enabled and the app folder has been moved, ``refresh()`` updates
-the entry's path to the app's current location when the app next starts.
+The entry is only created or removed from the user's autostart checkbox. It
+starts the app with ``--hidden`` so login puts it in the tray without showing
+the settings window. If it is already enabled and the app folder has been
+moved (or the entry predates ``--hidden``), ``refresh()`` updates the entry's
+command when the app next starts.
 """
 
 from __future__ import annotations
@@ -12,6 +14,12 @@ import sys
 from pathlib import Path
 
 DESKTOP_FILE_NAME = "power-extensions.desktop"
+
+# Passed to the app by the autostart entry so login starts it in the tray
+# without showing the settings window.
+START_HIDDEN_FLAG = "--hidden"
+
+DEFAULT_DELAY_SECONDS = 5
 
 # Characters that are safe to leave unquoted in a .desktop Exec= value.
 _SAFE_EXEC_CHARS = set(
@@ -38,8 +46,11 @@ def launcher_path() -> Path:
 
 
 def launcher_command() -> str:
-    """Command line used by the autostart entry to start the tray app."""
-    return f"{_quote_exec_arg(sys.executable)} {_quote_exec_arg(str(launcher_path()))}"
+    """Command line used by the autostart entry to start the tray app hidden."""
+    return (
+        f"{_quote_exec_arg(sys.executable)} "
+        f"{_quote_exec_arg(str(launcher_path()))} {START_HIDDEN_FLAG}"
+    )
 
 
 def autostart_dir() -> Path:
@@ -52,9 +63,17 @@ def autostart_path() -> Path:
     return autostart_dir() / DESKTOP_FILE_NAME
 
 
-def desktop_entry(command: str | None = None) -> str:
-    """Contents of the autostart .desktop file."""
+def desktop_entry(
+    command: str | None = None, delay: str | int | None = None
+) -> str:
+    """Contents of the autostart .desktop file.
+
+    No ``NoDisplay=true`` here: Cinnamon's Startup Applications skips entries
+    with that key, and we want the entry visible there so the user can set
+    its startup delay (stored as ``X-GNOME-Autostart-Delay``).
+    """
     exec_line = command if command is not None else launcher_command()
+    delay_value = DEFAULT_DELAY_SECONDS if delay is None else str(delay).strip()
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
@@ -63,9 +82,8 @@ def desktop_entry(command: str | None = None) -> str:
         f"Exec={exec_line}\n"
         "Icon=power-profile-balanced-symbolic\n"
         "Terminal=false\n"
-        "NoDisplay=true\n"
         "X-GNOME-Autostart-enabled=true\n"
-        "X-GNOME-Autostart-Delay=5\n"
+        f"X-GNOME-Autostart-Delay={delay_value}\n"
     )
 
 
@@ -86,6 +104,22 @@ def _exec_from_text(text: str) -> str | None:
         if line.startswith("Exec="):
             return line.split("=", 1)[1].strip()
     return None
+
+
+def _delay_from_text(text: str) -> str | None:
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("X-GNOME-Autostart-Delay="):
+            return line.split("=", 1)[1].strip()
+    return None
+
+
+def _has_no_display(text: str) -> bool:
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("NoDisplay="):
+            return line.split("=", 1)[1].strip().lower() == "true"
+    return False
 
 
 def is_enabled(path: Path | str | None = None) -> bool:
@@ -124,13 +158,15 @@ def is_current(
 
 
 def refresh(path: Path | str | None = None, command: str | None = None) -> bool:
-    """Point an existing enabled autostart entry at the app's current location.
+    """Update an existing enabled autostart entry.
 
     If the bundle folder was moved, the entry created earlier still names the
     old path. Starting the app from the new location calls this and rewrites
-    the entry so subsequent logins launch the app where it now lives. Missing
-    or disabled entries are left untouched. Returns True if the file was
-    rewritten.
+    the entry so subsequent logins launch the app where it now lives. Legacy
+    entries hidden with ``NoDisplay=true`` are also rewritten so the app shows
+    up in Cinnamon's Startup Applications for delay editing. A delay chosen
+    by the user is preserved. Missing or disabled entries are left untouched.
+    Returns True if the file was rewritten.
     """
     file_path = Path(path) if path is not None else autostart_path()
     wanted = command if command is not None else launcher_command()
@@ -140,11 +176,13 @@ def refresh(path: Path | str | None = None, command: str | None = None) -> bool:
         return False
     if not _is_enabled_text(text):
         return False
-    if _exec_from_text(text) == wanted.strip():
+    if _exec_from_text(text) == wanted.strip() and not _has_no_display(text):
         return False
 
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    file_path.write_text(desktop_entry(wanted), encoding="utf-8")
+    file_path.write_text(
+        desktop_entry(wanted, delay=_delay_from_text(text)), encoding="utf-8"
+    )
     return True
 
 

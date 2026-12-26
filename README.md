@@ -34,10 +34,12 @@ Optional flags:
 | Flag | Meaning |
 | --- | --- |
 | `--config PATH` | Use a different configuration file (default: `config.json` next to the app). |
+| `--hidden` | Start in the system tray without showing the main window (used by the autostart entry). |
 | `-v`, `--verbose` | Enable debug logging on stderr. |
 
 A second launch while the app is already running just brings the existing
-window to the front.
+window to the front. If the app was started with `--hidden` (for example by
+autostart), launching it manually shows the window.
 
 ## Using the window
 
@@ -66,13 +68,22 @@ window to the front.
 - **Start automatically at login** creates
   `~/.config/autostart/power-extensions.desktop` when ticked and removes it
   when unticked. It is unticked by default and nothing is written there until
-  you tick it. The entry stores the absolute path of the app at that moment;
-  if you move the app folder while autostart is enabled, launch the app once
-  from its new location and it rewrites the entry to the new path, so later
-  logins keep working (ticking the box after moving also writes the new path).
+  you tick it. The entry launches the app with `--hidden`, so at login the app
+  starts in the system tray with the main window hidden (not shown or
+  minimized). The settings window only appears when you choose **Open
+  settings** from the tray menu, or when you launch the app manually. The
+  entry appears in Cinnamon's **Startup Applications** settings, where you
+  can change its startup delay (default 5 seconds, stored as
+  `X-GNOME-Autostart-Delay`). The entry stores the absolute path of the app at
+  that moment; if you move the app folder while autostart is enabled, launch
+  the app once from its new location and it rewrites the entry to the new
+  path (keeping your delay), so later logins keep working (ticking the box
+  after moving also writes the new path).
 - Closing the window hides it to the system tray; the tray menu has
   *Open settings*, *Apply current profile now* and *Quit*. The `⋮` menu in the
-  header also has *Quit* (needed if no tray icon is available).
+  header also has *Quit* (needed if no tray icon is available). If the tray
+  icon cannot be created, `--hidden` falls back to showing the window so the
+  app stays reachable.
 
 Switching the power profile itself is done with your normal Cinnamon power
 applet / `powerprofilesctl`. The app only reads the active profile and

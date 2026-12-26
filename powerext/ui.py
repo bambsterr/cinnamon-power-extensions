@@ -322,8 +322,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self._autostart_check = Gtk.CheckButton(label="Start automatically at login")
         self._autostart_check.set_tooltip_text(
             "When ticked, creates "
-            f"{autostart.autostart_path()} so the tray app starts at login. "
-            "Unticking removes that file."
+            f"{autostart.autostart_path()} so the app starts hidden in the "
+            "system tray at login. The entry also appears in Startup "
+            "Applications, where you can change its startup delay. Open "
+            "settings from the tray menu to show the window. Unticking "
+            "removes that file."
         )
         self._updating_autostart = True
         try:
@@ -539,6 +542,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def attach_watcher(self, watcher: PowerProfileWatcher) -> None:
         self._watcher = watcher
+
+    def has_tray_icon(self) -> bool:
+        return self._indicator is not None
 
     def bring_to_front(self) -> None:
         self.show_all()
@@ -849,9 +855,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
 
 class PowerExtensionsApplication(Gtk.Application):
-    def __init__(self, config_path: Path):
+    def __init__(self, config_path: Path, start_hidden: bool = False):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self._config_path = config_path
+        self._start_hidden = start_hidden
         self.main_window: MainWindow | None = None
         self._bus = None
 
@@ -877,8 +884,16 @@ class PowerExtensionsApplication(Gtk.Application):
             watcher = PowerProfileWatcher(self._bus, window.on_power_state)
             window.attach_watcher(watcher)
             self.main_window = window
-            window.show_all()
-            window.present()
+            if self._start_hidden and window.has_tray_icon():
+                # Autostart / --hidden: stay in the system tray with the main
+                # window never shown. "Open settings" in the tray menu brings
+                # it up.
+                log.info("Started hidden in the system tray")
+            else:
+                if self._start_hidden:
+                    log.warning("Tray icon unavailable; showing the main window")
+                window.show_all()
+                window.present()
             if window.startup_warning:
                 GLib.idle_add(self._show_startup_warning)
             watcher.start()
@@ -924,6 +939,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Path to the configuration file (default: config.json in the project folder).",
     )
+    parser.add_argument(
+        "--hidden",
+        action="store_true",
+        help="Start in the system tray without showing the main window.",
+    )
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable debug logging.")
     args = parser.parse_args(argv)
 
@@ -937,5 +957,5 @@ def main(argv: list[str] | None = None) -> int:
     Gtk.Window.set_default_icon_name("power-profile-balanced-symbolic")
 
     config_path = args.config if args.config is not None else default_config_path()
-    app = PowerExtensionsApplication(config_path)
+    app = PowerExtensionsApplication(config_path, start_hidden=args.hidden)
     return app.run([sys.argv[0]])
