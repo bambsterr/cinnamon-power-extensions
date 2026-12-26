@@ -8,7 +8,8 @@ extensions stay enabled on each power profile** (`power-saver`, `balanced`,
 
 ## Project status
 
-- **Not maintained:** bambi has no intention of maintaining this repository. If you do not wish to use AI-generated code, feel free to take the idea and make your own version. Otherwise, you can just fork the repo.
+- **Vibe coded:** This app was vibe coded — the code was written with AI assistance.
+- **Not maintained:** I have no intention of maintaining this repository. If you do not wish to use AI-generated code, feel free to take the idea and make your own version. Otherwise, you can just fork the repo.
 
 The app watches `power-profiles-daemon` over D-Bus and applies your rule
 only when the power profile actually changes, or when you click **Apply
@@ -164,7 +165,7 @@ powerext/
   ui.py                  GTK 3 window, tray icon, application wiring
 docs/screenshot.png      screenshot of the app
 README.md                this file
-LICENSE                  MIT license
+LICENSE                  GPL v3 license
 .gitignore               ignores local config.json and Python caches
 config.json              saved per-profile rules (created on first change if absent)
 ```
@@ -186,4 +187,4 @@ which extensions should be on.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Copyright (c) 2026 bambsterr.
+GPL v3 — see [LICENSE](LICENSE). Copyright (c) 2026 bambsterr.
